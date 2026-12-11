@@ -1,0 +1,49 @@
+diff --git a/deploy/fr3_wuji_fast/control.py b/deploy/fr3_wuji_fast/control.py
+index 7fc8805d52b66680bb172151c35e063eb88e9057..960fd9f404092e40215eb479c96967100fbb46d3 100644
+--- a/deploy/fr3_wuji_fast/control.py
++++ b/deploy/fr3_wuji_fast/control.py
+@@ -44,13 +44,14 @@ def settled(feedback, target):
+ 
+ 
+ def run_control(
+-    devices, first, limits, options, incoming, notify, emit, stopping, *, clock=time.monotonic, sleep=time.sleep
++    devices, first, limits, options, incoming, notify, emit, stopping, *, clock=time.monotonic, sleep=time.sleep, timeline_factory=None
+ ):
+     motion = arm_motion_settings(options.get("arm_motion_limits", "disabled"))
+     if first.arm_motion_limits != motion["arm_motion_limits"]:
+         raise ValueError("Prepared initial plan/control arm motion-limit policy mismatch")
+     agent_enabled = options.get("tomato_agent", False)
+-    timeline = Timeline(first.chunk, **{k:v for k,v in options.items() if k != "tomato_agent"})
++    timeline = (timeline_factory or Timeline)(first.chunk, **{k:v for k,v in options.items() if k != "tomato_agent"})
++    after_submit = getattr(timeline, "after_submit", None)
+     handoff = None
+     if agent_enabled:
+         from deploy.tomato_agent.handoff import Handoff
+@@ -228,6 +229,8 @@ def run_control(
+             raise RuntimeError("Device bridge returned no submission feedback")
+         fb = fresh
+         emit(frame, fb)
++        if after_submit is not None and phase == "playback":
++            after_submit(sequence, now, notify, fb, q)
+         if handoff:
+             handoff.submitted(fb, clock(), settled, notify)
+         for warning in (getattr(devices, "last_submission", None) or {}).get("warnings", []):
+@@ -265,7 +268,7 @@ def run_control(
+     raise RuntimeError("Normal-speed execution cancelled")
+ 
+ 
+-def worker(sock, counter, finish_policy, first, limits, options, incoming, status, stop_flag, output):
++def worker(sock, counter, finish_policy, first, limits, options, incoming, status, stop_flag, output, timeline_factory=None):
+     motion = arm_motion_settings(options.get("arm_motion_limits", "disabled"))
+     devices = RemoteDevices(
+         None,
+@@ -311,7 +314,8 @@ def worker(sock, counter, finish_policy, first, limits, options, incoming, statu
+         # IPC helper threads retain the launcher's broader housekeeping mask.
+         cpus = pin_current_thread(CONTROL_CPUS)
+         recorder.event({"event": "control_cpu_affinity", "cpus": cpus})
+-        run_control(devices, first, limits, options, local, notify, emitter.emit, stop_flag.is_set)
++        run_control(devices, first, limits, options, local, notify, emitter.emit, stop_flag.is_set,
++                    timeline_factory=timeline_factory)
+         while finish_policy == "hold" and not stop_flag.wait(0.05):
+             if devices.hold_error:
+                 raise RuntimeError(devices.hold_error)

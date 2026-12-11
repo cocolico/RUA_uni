@@ -43,6 +43,9 @@ class ActorRunner:
             raise RequestRejected(f"actions_per_chunk must be in 1..{maximum}")
         if type(max_chunks) is not int or max_chunks < 1:
             raise RequestRejected("max_chunks must be a positive integer")
+        limit = getattr(binding, "max_chunks", None)
+        if limit is not None and max_chunks > limit:
+            raise RequestRejected(f"max_chunks exceeds the binding limit of {limit}")
         constraints = {} if constraints is None else constraints
         scope = binding.validate_scope(active_groups, constraints)
         session_id = uuid4().hex
@@ -59,7 +62,9 @@ class ActorRunner:
                 manifest = episode.env.capture(CaptureRequest(high_resolution=False))
                 inputs = ObservationInputs.capture(episode, manifest)
                 paths = inputs.images
-                observation = binding.encode_observation(inputs, instruction)
+                encode_scoped = getattr(binding, "encode_scoped_observation", None)
+                observation = (encode_scoped(inputs, instruction, scope) if encode_scoped
+                               else binding.encode_observation(inputs, instruction))
                 prediction = self.actor.predict(observation)
                 proposal = binding.decode_prediction(prediction.prediction, manifest, paths, scope)
                 info = self.actor.info

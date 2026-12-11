@@ -151,6 +151,10 @@ class EnvironmentService:
                 raise RequestRejected("Device episode is closed")
         return self.interrupts.execute(request, self.backend)
 
+    def _check_device_capability(self, command):
+        if command.kind == "observed_control" and "observed_control" not in self._info.capabilities:
+            raise RequestRejected("This environment does not support observation-bound device steps")
+
     def device_preview(self, identity, request):
         self._require_devices()
         with self._motion_lock:
@@ -158,6 +162,7 @@ class EnvironmentService:
             try:
                 if self.backend.read_state().state_version != request.expected_state_version:
                     raise RequestRejected("Preview observation is stale")
+                self._check_device_capability(request.command)
                 result = self.backend.preview_device(request.command)
             except Exception as error:
                 self._fail(identity, error, "not_started")
@@ -174,6 +179,7 @@ class EnvironmentService:
                 before = self.backend.read_state()
                 if before.state_version != request.expected_state_version:
                     raise RequestRejected("Stale device proposal; read fresh state")
+                self._check_device_capability(request.command)
                 self.backend.validate_device(request.command)
             except Exception as error:
                 self._fail(identity, error, "not_started")

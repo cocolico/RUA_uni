@@ -34,6 +34,8 @@ def tool_specs(binding=None, reviewer=None):
         groups["maxItems"] = len(capabilities.groups)
         budget.update(default=default, maximum=maximum)
         chunks["default"] = capabilities.default_max_chunks
+        if getattr(binding, "max_chunks", None) is not None:
+            chunks["maximum"] = binding.max_chunks
         constraints = capabilities.constraint_schema
         modes = ["student", "stop", *capabilities.corrections]
         notes = (f"Reviewer is {'enabled' if reviewer and reviewer.enabled else 'disabled'}. "

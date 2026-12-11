@@ -1,5 +1,7 @@
 # FR3/Wuji tomato harvest
 
+For the original Agent SDK and tool-driven Qwen4 planner, use the [planner deployment guide](PLANNER.md). This page covers the legacy UI and the shared station dependencies.
+
 This checkout includes the local 54-joint tomato-harvesting adaptation on top of `main` at `a60cf70`. Pi05 predicts the normal pick-and-place motion. Qwen reviews head, left-wrist and right-wrist images. The station compares this visual evidence with measured fingertip motion before asking the controller for a recovery. The existing station controller owns the hardware commands.
 
 | Where to look | What it contains |

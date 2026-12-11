@@ -21,7 +21,7 @@
   },
   "deploy/fr3_wuji_fast/control.py": {
     "before": "12c570893a89fd512ec7abb9850f2589531c0d021c7d1c5f157c2531c1219858",
-    "after": "b9cb2566eabeaf9f91a2e1f00b25f6649268e4b4dedcc8baeefca373c09110b0"
+    "after": "4a88e118d5bc6a4c9d736149e7d5b26a74c54f459d5476390bf4b136b707b51c"
   },
   "deploy/fr3_wuji_fast/deploy.py": {
     "before": "96a1361e52c9d968be227d96a922159243134b8914018636059409c4bbebc3eb",

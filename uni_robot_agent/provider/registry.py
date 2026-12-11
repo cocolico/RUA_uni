@@ -6,6 +6,7 @@ from typing import Callable
 
 from uni_robot_agent.provider.backends.tencent.responses import TencentResponsesAdapter
 from uni_robot_agent.provider.contracts import ProviderAdapter
+from uni_robot_agent.provider.backends.local_llama import LocalLlamaAdapter
 from uni_robot_agent.provider.backends.omnirouter.chat_completions import OmniChatCompletionsAdapter
 from uni_robot_agent.provider.backends.omnirouter.messages import OmniMessagesAdapter
 from uni_robot_agent.provider.backends.passthrough import PassthroughAdapter
@@ -39,6 +40,7 @@ class ProviderProfile:
 _PROFILES = {
     profile.name: profile
     for profile in (
+        ProviderProfile("local_llama.chat_completions", "responses", "chat_completions", LocalLlamaAdapter),
         ProviderProfile("omnirouter.chat_completions", "responses", "chat_completions", OmniChatCompletionsAdapter),
         ProviderProfile("omnirouter.messages", "responses", "messages", OmniMessagesAdapter),
         ProviderProfile('aliyun.gemini_chat_completions', 'gemini', 'chat_completions', AliyunGeminiChatAdapter),

@@ -175,8 +175,15 @@ class CoordinatedControlStep(Contract):
         return self
 
 
+class ObservedControlStep(CoordinatedControlStep):
+    """A sample tied to an immutable observation and declared task constraints."""
+    kind: Literal["observed_control"] = "observed_control"
+    reference: str = Field(min_length=1)
+    constraints: dict[str, Any] = Field(default_factory=dict)
+
+
 DeviceCommand = Annotated[
-    JointSegment | PoseSegment | DeviceOperation | CoordinatedDeviceStep | CoordinatedControlStep,
+    JointSegment | PoseSegment | DeviceOperation | CoordinatedDeviceStep | CoordinatedControlStep | ObservedControlStep,
     Field(discriminator="kind"),
 ]
 

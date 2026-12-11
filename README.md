@@ -2,6 +2,10 @@
 
 This repository combines the TY FR3/Wuji tomato station code and the Harvest integration in one checkout. The framework is based on uni-robot-agent commit `a60cf70`, with the Harvest example from `3a0d069`. The original [MIT license](LICENSE) and upstream framework guide are retained below.
 
+## Original planner for tomato harvesting
+
+Use the [FR3/Wuji planner guide](examples/fr3_wuji_harvest/PLANNER.md) for the local Qwen4 planner, target-conditioned Pi05 actor, recorded hardware-free smoke run and supervised station integration. The main task entry point is `./harvest.sh run readonly` or `./harvest.sh run hybrid`. The desktop UI below retains the previous state-machine workflow.
+
 ## Local tomato station
 
 Start with a prepared Linux Pi05 station, its policy Python environment, and the workstation's calibration and model files. The [station guide](examples/fr3_wuji_harvest/README.md) describes the 15-file deployment patch and module link. Keep machine settings in a private `.env.local`. When cloning to another machine, copy `.env.example` and set its paths first.
