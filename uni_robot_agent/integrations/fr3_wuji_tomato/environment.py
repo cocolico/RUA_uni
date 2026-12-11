@@ -2,9 +2,9 @@
 
 import argparse
 import json
+import time
 from collections import OrderedDict
 from pathlib import Path
-import time
 from uuid import uuid4
 
 import numpy as np
@@ -24,6 +24,7 @@ from uni_robot_agent.services.environment.snapshots import (
     CameraFrame,
     CapturedObservation,
 )
+
 from .protocol import CAMERAS, CONTROL_DT, DEVICE_SPECS, IMAGE_KEYS, IMAGE_SHAPES, TASK
 from .target import check_attempt
 
@@ -198,8 +199,25 @@ class StationAdapter:
         ):
             raise RequestRejected("Sample exceeds station limits")
         measured, evidence, _ = self.references[cmd.reference]
-        if cmd.constraints:
-            check_attempt(evidence, cmd.constraints)
+        scope = cmd.constraints
+        if "motion" in scope:
+            if not np.array_equal(q, measured):
+                raise RequestRejected(
+                    "Station primitives require the unmodified measured seed"
+                )
+            if scope == {"motion": "hold"}:
+                return q
+            if (
+                scope["motion"] != "pivot"
+                or set(scope) != {"motion", "direction", "target"}
+                or type(scope["direction"]) is not int
+                or scope["direction"] not in (-1, 1)
+                or not self.station.physical
+            ):
+                raise RequestRejected("Unsupported station primitive")
+            check_attempt(evidence, scope["target"])
+        elif scope:
+            check_attempt(evidence, scope)
             if not np.allclose(q[27:], measured[27:], atol=1e-7, rtol=0):
                 raise RequestRejected("Targeted phase must hold measured right joints")
         return q
@@ -276,8 +294,8 @@ class StationAdapter:
 
 def main():
     from uni_robot_agent.artifacts.store import ArtifactStore
-    from uni_robot_agent.services.environment.service import EnvironmentService
     from uni_robot_agent.services.environment.routes import build_router
+    from uni_robot_agent.services.environment.service import EnvironmentService
     from uni_robot_agent.services.hosting import create_app, serve
 
     p = argparse.ArgumentParser(description=__doc__)
@@ -323,8 +341,10 @@ def main():
                     root / ".venv/bin/python",
                     "-B",
                     "-c",
-                    "from experiments.weight_motion_eval.reference import reference_limits; "
-                    "import json; d,_=reference_limits(); print(json.dumps([d[k].tolist() for k in ('lower','upper')]))",
+                    (
+                        "from experiments.weight_motion_eval.reference import reference_limits; "
+                        "import json; d,_=reference_limits(); print(json.dumps([d[k].tolist() for k in ('lower','upper')]))"
+                    ),
                 ],
                 cwd=root,
                 env={**os.environ, "PYTHONPATH": str(root)},

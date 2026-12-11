@@ -16,10 +16,10 @@ from uni_robot_agent.services.actor.contracts import (
 from uni_robot_agent.services.actor.images import encode_image
 from uni_robot_agent.services.environment.device_contracts import (
     CoordinatedControlStep,
-    ObservedControlStep,
     DeviceEpisodeInfo,
     DeviceRequest,
     JointPositionTarget,
+    ObservedControlStep,
 )
 from uni_robot_agent.tools.hybrid.contracts import (
     HybridCapabilities,
@@ -187,7 +187,7 @@ class WujiBinding:
 
     def decode_prediction(self, prediction, manifest, images, scope):
         if not isinstance(prediction, NumericChunk):
-            raise ValueError("fr3_wuji_tomato requires numeric actor predictions")
+            raise TypeError("fr3_wuji_tomato requires numeric actor predictions")
         raw = np.asarray(prediction.actions, dtype=float)
         expected_shape = (self.action_horizon, len(self.profile.action_fields))
         if raw.shape != expected_shape or not np.isfinite(raw).all():
@@ -332,6 +332,23 @@ class WujiBinding:
                     raise ValueError(
                         f"Target for {dev_name}.{joint} is outside its declared actuator range"
                     )
+
+    def measured_row(self, manifest, constraints):
+        measured = self._measured_joints(manifest)
+        command = ObservedControlStep(
+            reference=manifest["state"]["metadata"]["frame_id"],
+            constraints=constraints,
+            device="robot",
+            duration_s=CONTROL_DT,
+            joints={
+                name: {
+                    j: JointPositionTarget(position=v, unit="rad")
+                    for j, v in side.items()
+                }
+                for name, side in measured.items()
+            },
+        )
+        return command.model_dump(mode="json")
 
     def compile_row(self, row, state):
         command = ObservedControlStep.model_validate(row)

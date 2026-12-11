@@ -4,7 +4,7 @@ This repository combines the TY FR3/Wuji tomato station code and the Harvest int
 
 ## Original planner for tomato harvesting
 
-Use the [FR3/Wuji planner guide](examples/fr3_wuji_harvest/PLANNER.md) for the local Qwen4 planner, target-conditioned Pi05 actor, recorded hardware-free smoke run and supervised station integration. The main task entry point is `./harvest.sh run readonly` or `./harvest.sh run hybrid`. The desktop UI below retains the previous state-machine workflow.
+Use the [FR3/Wuji planner guide](examples/fr3_wuji_harvest/PLANNER.md) for the local Qwen4 planner, target-conditioned Pi05 actor, recorded hardware-free smoke run and supervised station integration. Start `./harvest.sh ui` for the integrated console. Choose Code as Policy or direct tool calling, then use recorded replay, live read-only, or supervised execution. The old RTC interface is available through `./harvest.sh legacy-ui`.
 
 ## Local tomato station
 
@@ -15,6 +15,8 @@ git clone https://github.com/cocolico/RUA_uni.git
 cd RUA_uni
 cp .env.example .env.local
 # Edit .env.local and prepare a dedicated Pi05 copy as described in the station guide.
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -e '.[fr3_wuji]'
 ./harvest.sh check
 ./harvest.sh test
 ./harvest.sh ui

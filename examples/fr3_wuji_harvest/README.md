@@ -68,7 +68,7 @@ ln -s "$station/deploy/tomato_agent" "$PI05_SOURCE/deploy/tomato_agent"
 readlink -f "$PI05_SOURCE/deploy/tomato_agent"
 ```
 
-With the station settings exported, open this checkout's UI using `/usr/bin/python3 "$station/ui/deploy_ui.py"`. The launcher exposes separate configuration-check, observation and hardware-execution actions.
+With the station settings exported, open this checkout's legacy UI using `./harvest.sh legacy-ui` or `/usr/bin/python3 "$station/ui/deploy_ui.py"`. The launcher exposes separate configuration-check, observation and hardware-execution actions.
 
 ## Evo inference and recorded replay
 

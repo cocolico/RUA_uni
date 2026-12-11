@@ -3,8 +3,8 @@ set -euo pipefail
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 station="$repo/examples/fr3_wuji_harvest"
 usage() {
-  printf '%s\n' 'Usage: ./harvest.sh {check|test|ui|serve|replay|planner|env|actor|policy|run|smoke} [arguments]' \
-    'smoke   Exercise the full Hybrid flow with recorded inputs (RECORD.npz NEW_OUTPUT_DIR)' \
+  printf '%s\n' 'Usage: ./harvest.sh {check|test|ui|legacy-ui|serve|replay|planner|env|actor|policy|run|smoke} [arguments]' \
+    'smoke   Exercise the full Hybrid flow with recorded inputs (RECORD.npz NEW_OUTPUT_DIR [code_as_policy|tool_calling])' \
     'planner Start local Qwen4 (set LLAMA_SERVER, QWEN_GGUF and QWEN_MMPROJ)' \
     'env     Serve recordings, live read-only or supervised FR3/Wuji state' \
     'policy  Start the station Pi05 inference service (no device output)' \
@@ -12,13 +12,14 @@ usage() {
     'run     Run the original Agent SDK (readonly or hybrid, then CLI arguments)' \
     'check   Verify the private station patch and deployment link (no hardware)' \
     'test    Run hardware-free regression tests using this checkout' \
-    'ui      Open the station UI after verifying the installation' \
+    'ui      Open the integrated planner and station console' \
+    'legacy-ui  Open the previous RTC station launcher' \
     'serve   Start the inference-only Evo HTTP bridge (requires --manifest)' \
     'replay  Replay a recording against the bridge (requires --manifest and --output)'
 }
 case "${1:-}" in
   -h|--help|'') usage; exit 0 ;;
-  check|test|ui|serve|replay|planner|env|actor|policy|run|smoke) action="$1"; shift ;;
+  check|test|ui|legacy-ui|serve|replay|planner|env|actor|policy|run|smoke) action="$1"; shift ;;
   *) usage >&2; exit 2 ;;
 esac
 if [[ -f "$repo/.env.local" ]]; then
@@ -28,12 +29,13 @@ if [[ -f "$repo/.env.local" ]]; then
 fi
 harness="${RUA_PYTHON:-$repo/.venv/bin/python}"
 case "$action" in
+  ui) exec /usr/bin/python3 "$station/ui/console.py" "$@" ;;
   smoke) exec bash "$station/replay_hybrid.sh" "$@" ;;
   planner)
     if [[ -n "${LLAMA_LIB_PATH:-}" ]]; then export LD_LIBRARY_PATH="$LLAMA_LIB_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi
     exec "${LLAMA_SERVER:-llama-server}" -m "${QWEN_GGUF:?Set QWEN_GGUF to the first shard}" \
       --mmproj "${QWEN_MMPROJ:?Set QWEN_MMPROJ}" --alias rua-qwen4 --host 127.0.0.1 \
-      --port "${PLANNER_PORT:-18765}" -c "${PLANNER_CONTEXT:-24576}" -np 1 --jinja "$@" ;;
+      --port "${PLANNER_PORT:-18765}" -c "${PLANNER_CONTEXT:-65536}" -np 1 --jinja "$@" ;;
   env)
     export PYTHONPATH="$repo"
     exec "$harness" -m uni_robot_agent.integrations.fr3_wuji_tomato.environment "$@" ;;
@@ -52,7 +54,7 @@ case "$action" in
     export NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
     exec "$harness" -m uni_robot_agent run --integration fr3_wuji_tomato --tool-profile "$profile" \
       --agent codex --provider-profile local_llama.chat_completions --model rua-qwen4 \
-      --provider-url "${PLANNER_URL:-http://127.0.0.1:18765/v1}" --env-url "${ENV_URL:-http://127.0.0.1:18789}" \
+      --provider-url "${PLANNER_URL:-http://127.0.0.1:${PLANNER_PORT:-18765}/v1}" --env-url "${ENV_URL:-http://127.0.0.1:18789}" \
       --no-sam3 --tool-return-mode immediate "${extra[@]}" "$@" ;;
 esac
 : "${PI05_SOURCE:?Set PI05_SOURCE in .env.local or in the environment}"
@@ -64,9 +66,9 @@ case "$action" in
       --checkpoint "${TOMATO_CHECKPOINT:?Set TOMATO_CHECKPOINT}" "$@" ;;
   policy)
     exec bash "$PI05_SOURCE/deploy/fr3_wuji_54d_fullft_rtc/serve.sh" --checkpoint "${TOMATO_CHECKPOINT:?Set TOMATO_CHECKPOINT}" "$@" ;;
-  check|ui)
+  check|legacy-ui)
     python3 "$station/check_station.py" "$PI05_SOURCE" || exit 1
-    [[ "$action" == ui ]] || exit 0
+    [[ "$action" == legacy-ui ]] || exit 0
     exec /usr/bin/python3 "$station/ui/deploy_ui.py" "$@" ;;
   test)
     cd "$repo"

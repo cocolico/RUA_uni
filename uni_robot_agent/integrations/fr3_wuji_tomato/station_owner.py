@@ -1,13 +1,13 @@
 """Run the station's sensor and controller launchers under a single owner."""
 
-from collections import OrderedDict
-from multiprocessing.connection import Connection
 import os
-from pathlib import Path
 import queue
 import sys
 import time
 import uuid
+from collections import OrderedDict
+from multiprocessing.connection import Connection
+from pathlib import Path
 
 import numpy as np
 
@@ -37,8 +37,8 @@ class Sensors:
         self.after_ack = 0.0
 
     def __call__(self, store, obs, meta, directory):
-        from deploy.tomato_agent.sensing import VIEWS
         from deploy.fr3_wuji.camera_health import image_metrics
+        from deploy.tomato_agent.sensing import VIEWS
 
         q = obs["observation/state"]
         rgb = {c: obs[key] for c, _, key in VIEWS}
@@ -115,6 +115,7 @@ class Sensors:
                 same_withdrawal_views,
             )
             from deploy.tomato_agent.sensing import target_visible
+
             from .target import check_attempt
 
             target, ref, constraint = args
@@ -143,6 +144,17 @@ class Sensors:
             before, initial, _ = self.references[ref]
             if self.last_ref != ref and np.max(np.abs(before - q)) > 0.025:
                 return reject("pose_changed")
+            pivot = constraint.get("motion") == "pivot"
+            if "motion" in constraint:
+                if self.last_ref == ref or not np.array_equal(target, before):
+                    return reject("invalid_primitive_seed")
+                if constraint == {"motion": "hold"}:
+                    constraint = {}
+                elif pivot:
+                    direction = constraint["direction"]
+                    constraint = constraint["target"]
+                else:
+                    return reject("unknown_primitive")
             if constraint:
                 try:
                     check_attempt(initial, constraint)
@@ -177,13 +189,35 @@ class Sensors:
                         or same_cluster_views(withdrawal, current, box)
                     ):
                         return reject("withdrawal_views_changed")
+                    if pivot:
+                        from deploy.tomato_agent.sensing import left_wrist_near_fruit
+
+                        if left_wrist_near_fruit(rgb["cam1"]) or not self.watch.stable(
+                            stamp
+                        ):
+                            return reject("pivot_clearance_veto")
+                        try:
+                            dest = self.grip.roll(q, direction)
+                        except (RuntimeError, ValueError):
+                            return reject("pivot_kinematics_rejected")
+                        target = q.astype(float, copy=True)
+                        target[27:34] = dest
+                        if (
+                            not np.isfinite(target).all()
+                            or np.any(target < self.limits["lower"])
+                            or np.any(target > self.limits["upper"])
+                        ):
+                            return reject("pivot_limits")
                     self.used.add(identity[0])
                     self.used_attempts.add(identity[1])
-                if not np.allclose(target[27:], before[27:], atol=1e-7, rtol=0):
+                if not pivot and not np.allclose(
+                    target[27:], before[27:], atol=1e-7, rtol=0
+                ):
                     return reject("right_hold_changed")
             self.last_ref = ref
             self.pending = uuid.uuid4().hex
-            self.incoming.put_nowait((self.pending, target, time.monotonic() + 0.25))
+            packet = (self.pending, target, time.monotonic() + 0.25)
+            self.incoming.put_nowait((*packet, 1.0) if pivot else packet)
         else:
             raise ValueError("Unknown or unavailable station operation")
 
@@ -196,6 +230,7 @@ def controlled_consumer(pipe):
     from deploy.fr3_wuji_fast.control import worker
     from deploy.fr3_wuji_fast.timeline import checked_chunk, prepare_initial
     from deploy.fr3_wuji_slow.core import Admission
+
     from .station_timeline import StationTimeline
 
     class Controlled(FastConsumer, Sensors):
@@ -234,6 +269,7 @@ def controlled_consumer(pipe):
                                 "frame_sequence": event["sequence"],
                                 "submission_id": self.pending,
                                 "measured_positions": event["measured"],
+                                "issued_positions": event["issued"],
                                 "receipt_semantics": "device submission acknowledged, target attainment unverified",
                             },
                         )
@@ -313,8 +349,8 @@ def main():
     camera = ["--start-cameras"] if start == "1" else []
     try:
         if mode == "execute":
-            from deploy.fr3_wuji_fast import deploy
             from deploy.fr3_wuji_54d_fullft_rtc import execute
+            from deploy.fr3_wuji_fast import deploy
 
             os.environ.pop("PI05_TOMATO_AGENT_MODEL", None)
             # This isolated process constructs one controller and keeps the station owner lock.

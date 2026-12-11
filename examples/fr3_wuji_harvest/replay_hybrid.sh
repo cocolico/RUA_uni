@@ -2,7 +2,10 @@
 # Exercise the original planner and actor with recorded RGB and virtual device receipts.
 set -euo pipefail
 repo="$(cd -- "$(dirname -- "$0")/../.." && pwd -P)"
-if [[ $# != 2 ]]; then echo 'Usage: ./harvest.sh smoke RECORD.npz NEW_OUTPUT_DIR' >&2; exit 2; fi
+if [[ $# -lt 2 || $# -gt 3 ]]; then echo 'Usage: ./harvest.sh smoke RECORD.npz NEW_OUTPUT_DIR [code_as_policy|tool_calling]' >&2; exit 2; fi
+mode="${3:-tool_calling}"
+case "$mode" in code_as_policy|tool_calling) ;; *) exit 2 ;; esac
+check="$repo/examples/fr3_wuji_harvest/replay_check.py"
 record="$(realpath -e -- "$1")"
 mkdir -- "$2"
 out="$(realpath -- "$2")"
@@ -22,18 +25,5 @@ for ((i=0;i<120;i++)); do
 done
 [[ $ready == 1 ]] || { echo "Replay service unavailable. See $out/env.log" >&2; exit 1; }
 "$repo/harvest.sh" run hybrid --env-url "http://127.0.0.1:$port" --run-id "$id" --output-dir "$out/agent" \
-  --max-turns 8 --episode-timeout-s 240 --instruction \
-  'Virtual recorded-scene plumbing test only. Call actor_act exactly once with active_groups left and right, actions_per_chunk 2, max_chunks 1, instruction normal harvest, empty constraints. Inspect execution counts and finish with give_up. Recorded RGB cannot establish harvest success.'
-python3 - "$out" <<'PY'
-import json
-from pathlib import Path
-import sys
-root = Path(sys.argv[1])
-summaries = list(root.glob("agent/*/actor_sessions/*/summary.json"))
-if len(summaries) != 1:
-    sys.exit(f"Expected one actor phase, found {len(summaries)}")
-result = json.loads(summaries[0].read_text())
-if (result["executed_actions"], result["acknowledged_commands"], result["execution_uncertain"]) != (2, 2, False):
-    sys.exit(f"Replay check failed. See {summaries[0]}")
-print(f"Verified two virtual device receipts in {summaries[0]}")
-PY
+  --interaction-mode "$mode" --max-turns 12 --episode-timeout-s 300 --instruction "$(python3 "$check" "$mode")"
+"${RUA_PYTHON:-$repo/.venv/bin/python}" "$check" "$mode" "$out"
