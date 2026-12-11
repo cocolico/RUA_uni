@@ -1,0 +1,559 @@
+diff --git a/deploy/fr3_wuji/executor/async_recorder.py b/deploy/fr3_wuji/executor/async_recorder.py
+index 5939dd16770ca3a5129940a4b91035f3e7df84cb..4af3cc69f30158dba625ebae78f07a6269ef7078 100644
+--- a/deploy/fr3_wuji/executor/async_recorder.py
++++ b/deploy/fr3_wuji/executor/async_recorder.py
+@@ -28,7 +28,7 @@ def _writer(output, events, artifacts, control, status, write_delay):
+                         event = events.get_nowait()
+                     except queue.Empty:
+                         break
+-                    stream.write(json.dumps(event, allow_nan=False) + "\n")
++                    stream.write(event + "\n")
+                     counts["events"] += 1
+                     work = True
+                 try:
+@@ -98,9 +98,9 @@ class AsyncRecorder:
+ 
+     def event(self, value):
+         self.check()
+-        # Validate/copy before Queue's feeder thread; serialization failures must
+-        # reach the scheduler instead of silently losing a critical event.
+-        snapshot = json.loads(json.dumps(value, allow_nan=False))
++        # Serialize once on admission: a validated, immutable snapshot can go
++        # straight from the queue to the log, even if the caller mutates value.
++        snapshot = json.dumps(value, allow_nan=False)
+         try:
+             self.events.put_nowait(snapshot)
+         except queue.Full as error:
+diff --git a/deploy/fr3_wuji_54d_fullft_rtc/record_run.sh b/deploy/fr3_wuji_54d_fullft_rtc/record_run.sh
+index 5051bedd167b24eee6a2729c5a325c35042d373d..1bad2ce5abf160bffd6b6998472802150044d511 100644
+--- a/deploy/fr3_wuji_54d_fullft_rtc/record_run.sh
++++ b/deploy/fr3_wuji_54d_fullft_rtc/record_run.sh
+@@ -16,11 +16,13 @@ PI05_RECORD_STARTED=0
+ printf '%s\n' "$PI05_RECORD_CONTAINER" > "$PI05_RECORD_DIR/container-name.txt"
+ "$PI05_ROOT/.venv/bin/python" - "$PI05_RECORD_DIR" "$@" <<'PY'
+ import json
++import os
+ from pathlib import Path
+ import sys
+ import time
+ Path(sys.argv[1], "deployment-command.json").write_text(json.dumps({
+-    "module": "deploy.fr3_wuji_54d_fullft_rtc.execute",
++    "module": ("evo.robot" if os.environ.get("PI05_RECORD_EVO")=="1" else "deploy.fr3_wuji_54d_fullft_rtc.execute"),
++    "vision_model": os.environ.get("PI05_TOMATO_AGENT_MODEL"),
+     "arguments": sys.argv[2:], "recording_started_unix": time.time(),
+ }, ensure_ascii=False, indent=2) + "\n")
+ PY
+@@ -80,5 +82,8 @@ for camera in cam0 cam1 cam2; do
+   [[ -f "$PI05_RECORD_DIR/$camera.ready" ]] || { echo "【录像】$camera 订阅未就绪" >&2; exit 1; }
+ done
+ echo '【录像】三路订阅已创建；接下来预热相机并检查真实画面。'
+-taskset -c "$PI05_CPUSET" "$PI05_ROOT/.venv/bin/python" -B \
+-  -m deploy.fr3_wuji_54d_fullft_rtc.execute "$@"
++if [[ "${PI05_RECORD_EVO:-0}" == 1 ]]; then
++  PI05_UI_RECORD_DIR="$PI05_RECORD_DIR" bash "${TOMATO_EVO_ROOT:?Set TOMATO_EVO_ROOT}/robot.sh" "$@"
++else
++  taskset -c "$PI05_CPUSET" "$PI05_ROOT/.venv/bin/python" -B -m deploy.fr3_wuji_54d_fullft_rtc.execute "$@"
++fi
+diff --git a/deploy/fr3_wuji_54d_fullft_rtc/run.sh b/deploy/fr3_wuji_54d_fullft_rtc/run.sh
+index d63ef5be542b1ef3a8f8ced127498cc4041b182d..745ec1e265a846597a6d5cd5298eed24190eafb3 100755
+--- a/deploy/fr3_wuji_54d_fullft_rtc/run.sh
++++ b/deploy/fr3_wuji_54d_fullft_rtc/run.sh
+@@ -1,6 +1,8 @@
+ #!/usr/bin/env bash
+ set -euo pipefail
+ PI05_FULLFT_RTC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
++# Keep host control/observation off the gateway, splitter and device CPUs.
++export PI05_CPUSET="${PI05_CPUSET:-0-1,20-23}"
+ source "$PI05_FULLFT_RTC_DIR/../fr3_wuji/env.sh"
+ export PYTHONDONTWRITEBYTECODE=1
+ PI05_RECORD_EXECUTE=0
+@@ -11,7 +13,7 @@ for argument in "$@"; do
+     --check|--help|-h) PI05_RECORD_CHECK=1 ;;
+   esac
+ done
+-if [[ "$PI05_RECORD_EXECUTE" == 1 && "$PI05_RECORD_CHECK" == 0 ]]; then
++if [[ "$PI05_RECORD_EXECUTE" == 1 && "$PI05_RECORD_CHECK" == 0 && "${PI05_RECORD_ENABLED:-1}" == 1 ]]; then
+   exec bash "$PI05_FULLFT_RTC_DIR/record_run.sh" "$@"
+ fi
+ exec taskset -c "$PI05_CPUSET" "$PI05_ROOT/.venv/bin/python" -B \
+diff --git a/deploy/fr3_wuji_54d_fullft_rtc/serve.py b/deploy/fr3_wuji_54d_fullft_rtc/serve.py
+index 3373dc0d5666b1643acb1ca627c97764c731acc3..2c6651730fbff403bd5de0fefadfc27cc9f70709 100644
+--- a/deploy/fr3_wuji_54d_fullft_rtc/serve.py
++++ b/deploy/fr3_wuji_54d_fullft_rtc/serve.py
+@@ -1,6 +1,17 @@
+ """Compatibility entry point for the 54D full-finetune RTC model service."""
+ 
+-from deploy.fr3_wuji_models.model_54d_fullft_rtc.serve import main
++import sys
++
++
++def main(argv=None):
++    from deploy.fr3_wuji_models.model_54d_fullft_rtc.serve import main as serve
++
++    return serve(argv)
++
+ 
+ if __name__ == "__main__":
++    # Pin before importing NumPy/JAX so their worker threads inherit the mask.
++    from deploy.fr3_wuji_runtime.cpu_layout import POLICY_CPUS, pin_current_thread
++
++    print(f"Pi05 model CPUs {pin_current_thread(POLICY_CPUS)}", file=sys.stderr, flush=True)
+     main()
+diff --git a/deploy/fr3_wuji_fast/consumer.py b/deploy/fr3_wuji_fast/consumer.py
+index 5c5a6fcadd2632874f1de899a015d8dbf0085996..bf1590dca723991054cf26c1be7695075fddb98e 100644
+--- a/deploy/fr3_wuji_fast/consumer.py
++++ b/deploy/fr3_wuji_fast/consumer.py
+@@ -2,6 +2,7 @@
+ """Observation callback and WebSocket inference in the non-control process."""
+ 
+ from collections import deque
++from contextlib import nullcontext
+ from dataclasses import asdict
+ import json
+ import math
+@@ -46,6 +47,7 @@ class FastConsumer:
+         self.codec, self.devices, self.ws = msgpack_numpy, devices, ws
+         self.model, self.limits, self.output = model, limits, Path(output)
+         self.options, self.config_path = options, config_path
++        self.agent = None
+         self.check_camera_images = check_camera_images
+         self.max_initial_arm_delta = max_initial_arm_delta
+         self.arm_motion = arm_motion_settings(options.get("arm_motion_limits", "disabled"))
+@@ -88,7 +90,9 @@ class FastConsumer:
+                 self.report.update(state="failed", error=event["error"], traceback=event.get("traceback"))
+                 self.save_report()
+                 raise RuntimeError(event["error"])
+-            if kind == "infer":
++            if kind == "agent_receipt" and self.agent is not None:
++                self.agent.receipt(event)
++            elif kind == "infer":
+                 if self.request is not None:
+                     raise RuntimeError("Multiple outstanding inference requests")
+                 self.request = event
+@@ -161,6 +165,8 @@ class FastConsumer:
+ 
+     def consume(self, store, obs, metadata, directory):
+         self.poll()
++        if self.agent is not None and not self.completed:
++            self.agent.observe(obs, metadata, self)
+         if self.completed or self.request is None:
+             return
+         if self.check_camera_images:
+@@ -176,8 +182,13 @@ class FastConsumer:
+                 image_metrics(obs[key], camera)
+         request = self.request
+         number = request["number"]
++        target = None
++        if self.agent is not None:
++            target = request.get("target") if request.get("agent_restart") else (self.agent.target if self.agent.recovery else None)
++            if target is not None:
++                obs = {**obs, "tomato_target_box": np.asarray(target, dtype=np.int32)}
+         rtc_context = None
+-        rtc_followup = self.options.get("mode", "rtg") == "rtc" and number > 1
++        rtc_followup = self.options.get("mode", "rtg") == "rtc" and number > 1 and not request.get("agent_restart")
+         if rtc_followup:
+             wall = time.time()
+             ages = [wall - sample["stamp"] for sample in metadata["samples"].values()]
+@@ -256,8 +267,10 @@ class FastConsumer:
+         self.rtc_dispatch_rejections = 0
+         self.rtc_last_dispatch_issue = None
+         print(f"【推理】第 {number} 次，使用新观测", flush=True)
+-        self.ws.send(packet)
+-        response = self.ws.recv(timeout=max(0.001, 1.0 - max(ages) - (time.monotonic() - sent)))
++        priority = self.agent.vision.policy_priority() if self.agent is not None else nullcontext()
++        with priority:
++            self.ws.send(packet)
++            response = self.ws.recv(timeout=max(0.001, 1.0 - max(ages) - (time.monotonic() - sent)))
+         received = time.monotonic()
+         if abs(time.time() - wall - (received - sent)) > 0.05:
+             raise ValueError("Host clock changed during inference")
+@@ -305,6 +318,7 @@ class FastConsumer:
+                 {
+                     **asdict(admission),
+                     "prompt": obs.get("prompt"),
++                    "tomato_target_box": target,
+                     "observation_metadata": metadata,
+                     "rtc": rtc_record,
+                 },
+diff --git a/deploy/fr3_wuji_fast/control.py b/deploy/fr3_wuji_fast/control.py
+index 5df60aa931ff4acfedce8db45bff490e72b1f5ec..7fc8805d52b66680bb172151c35e063eb88e9057 100644
+--- a/deploy/fr3_wuji_fast/control.py
++++ b/deploy/fr3_wuji_fast/control.py
+@@ -12,6 +12,7 @@ import uuid
+ 
+ import numpy as np
+ 
++from deploy.fr3_wuji_runtime.cpu_layout import CONTROL_CPUS, pin_current_thread
+ from deploy.fr3_wuji_slow.core import ARM
+ from deploy.fr3_wuji_slow.core import HAND
+ from deploy.fr3_wuji_slow.core import Frame
+@@ -48,7 +49,12 @@ def run_control(
+     motion = arm_motion_settings(options.get("arm_motion_limits", "disabled"))
+     if first.arm_motion_limits != motion["arm_motion_limits"]:
+         raise ValueError("Prepared initial plan/control arm motion-limit policy mismatch")
+-    timeline = Timeline(first.chunk, **options)
++    agent_enabled = options.get("tomato_agent", False)
++    timeline = Timeline(first.chunk, **{k:v for k,v in options.items() if k != "tomato_agent"})
++    handoff = None
++    if agent_enabled:
++        from deploy.tomato_agent.handoff import Handoff
++        handoff = Handoff()
+     # Construct the optional Ruckig backend before acquiring the devices. Its
+     # first import/allocation may take longer than one 100 Hz period and isn't a
+     # control tick.
+@@ -118,12 +124,26 @@ def run_control(
+                 chunk = incoming.get_nowait()
+             except queue.Empty:
+                 chunk = None
+-            if chunk is not None:
++            if handoff and isinstance(chunk, dict):
++                handoff.consume(chunk, timeline, fb, limits, now, notify)
++            elif chunk is not None:
++                if handoff and handoff.phase not in {"native", "restart"}:
++                    raise ValueError("Unexpected policy proposal during Agent hold")
+                 notify(timeline.install(chunk, now, limits))
+-            if timeline.request_due(now):
+-                notify(timeline.request(now))
+-            q, dq = timeline.sample(now)
+-            if timeline.number == timeline.rounds and timeline.exhausted(now):
++                if handoff and handoff.phase == "restart":
++                    handoff.phase = "native"
++                    handoff.after_submit = sequence
++            if handoff and handoff.phase != "native":
++                if now - handoff.started_at > 120:
++                    raise RuntimeError("Agent handoff exceeded 120 seconds")
++                q, dq = handoff.sample(timeline, now)
++            else:
++                if timeline.request_due(now):
++                    notify(timeline.request(now))
++                q, dq = timeline.sample(now)
++            if (handoff and handoff.phase == "finish") or (timeline.number == timeline.rounds and timeline.exhausted(now)):
++                if handoff and handoff.phase == "finish":
++                    timeline.actions[-1] = q
+                 phase, phase_began, stable_since = "settle_end", now, None
+                 notify({"event": "stage", "text": "最后动作块结束，等待实测到位"})
+         elif phase == "approach":
+@@ -208,6 +228,8 @@ def run_control(
+             raise RuntimeError("Device bridge returned no submission feedback")
+         fb = fresh
+         emit(frame, fb)
++        if handoff:
++            handoff.submitted(fb, clock(), settled, notify)
+         for warning in (getattr(devices, "last_submission", None) or {}).get("warnings", []):
+             notify({"event": "stage", "text": "手部警告：" + warning})
+         submitted_sequence = sequence
+@@ -285,6 +307,10 @@ def worker(sock, counter, finish_policy, first, limits, options, incoming, statu
+         emitter.devices, emitter.recorder = devices, recorder
+         threading.Thread(target=watch_parent, daemon=True).start()
+         threading.Thread(target=load_chunks, daemon=True).start()
++        # Only the dispatch thread needs the host control core. The writer and
++        # IPC helper threads retain the launcher's broader housekeeping mask.
++        cpus = pin_current_thread(CONTROL_CPUS)
++        recorder.event({"event": "control_cpu_affinity", "cpus": cpus})
+         run_control(devices, first, limits, options, local, notify, emitter.emit, stop_flag.is_set)
+         while finish_policy == "hold" and not stop_flag.wait(0.05):
+             if devices.hold_error:
+diff --git a/deploy/fr3_wuji_fast/deploy.py b/deploy/fr3_wuji_fast/deploy.py
+index 603c3f54aa9f489bec2dea90c01002a7289d490a..583ff86a23a382e2b369d82d82076a62eb8a4e8a 100644
+--- a/deploy/fr3_wuji_fast/deploy.py
++++ b/deploy/fr3_wuji_fast/deploy.py
+@@ -8,6 +8,7 @@ import copy
+ import fcntl
+ import ipaddress
+ import json
++import os
+ from pathlib import Path
+ import tempfile
+ import time
+@@ -291,12 +292,21 @@ def main(argv=None):
+             )
+         )
+         (output / "execution-admission.json").write_text(json.dumps(qualification.data, indent=2) + "\n")
++    recording = os.environ.get("PI05_RECORD_DIR") or os.environ.get("PI05_UI_RECORD_DIR")
++    vision_dir = os.environ.get("PI05_TOMATO_AGENT_MODEL") if args.execute else None
++    if args.execute:
++        (output / "harvest-run.json").write_text(json.dumps({
++            "mode": "agent" if vision_dir else "baseline", "checkpoint": str(args.checkpoint),
++            "vision_model": vision_dir, "recording": recording, "broker": args.broker_mode,
++        }, indent=2, ensure_ascii=False) + "\n")
+     hardware.preflight_owners(execute=args.execute)
+     with ExitStack() as stack:
+         # Same ownership lock as slow and 30000: never acquire a second device session.
+         lock = stack.enter_context((ROOT / ".deployment/oneshot-owner.lock").open("a"))
+         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+         ws, model = None, None
++        agent = None
++        consumer = None
+         if args.execute:
+             from openpi_client import msgpack_numpy
+             from websockets.sync.client import connect
+@@ -318,6 +328,14 @@ def main(argv=None):
+                 broker_mode=args.broker_mode,
+                 rtc_schedule=args.rtc_prefix_attention_schedule,
+             )
++            if vision_dir:
++                if model.get("tomato_target_box") != "cam0_xyxy_1000_v1":
++                    raise ValueError("当前采摘服务未声明选果接口，请启动兼容的本地 54D 番茄模型。")
++                if args.arm_motion_limits != "legacy":
++                    raise ValueError("Agent roll requires the legacy bounded joint controller")
++                from deploy.tomato_agent.session import Session
++                agent = Session(vision_dir, output, limits)
++                stack.callback(lambda: agent.finish(bool(consumer and consumer.completed)))
+             from deploy.fr3_wuji.camera_preflight import CameraSession
+ 
+             cameras = stack.enter_context(CameraSession(output, start_cameras=args.start_cameras))
+@@ -385,6 +403,9 @@ def main(argv=None):
+                 max_initial_arm_delta=args.max_initial_arm_delta,
+                 check_camera_images=True,
+             )
++            consumer.agent = agent
++            if agent is not None:
++                consumer.options["tomato_agent"] = True
+             consumer.camera_check = cameras.recheck
+             options = [
+                 "--arm-source",
+diff --git a/deploy/fr3_wuji_fast/timeline.py b/deploy/fr3_wuji_fast/timeline.py
+index ee7ff5677721f84246df3a9c89917b991a1f66ae..87346b8a4bea97ef5ebb3c750335445b770e8cdd 100644
+--- a/deploy/fr3_wuji_fast/timeline.py
++++ b/deploy/fr3_wuji_fast/timeline.py
+@@ -354,6 +354,15 @@ class Timeline:
+         self.pending_rtc = pending_rtc
+         return event
+ 
++    def restart_request(self, now, held, target):
++        if self.pending_since is not None or self.number >= self.rounds:
++            raise ValueError("No free prediction slot for Agent restart")
++        self.restart_anchor = held.copy()
++        self.pending_since = now
++        self.pending_rtc = None
++        return {"event": "infer", "number": self.number+1, "triggered_at": now,
++                "agent_restart": True, "target": target}
++
+     def install(self, chunk, now, limits):
+         if self.pending_since is None or chunk.number != self.number + 1:
+             raise ValueError("Unexpected, duplicate or out-of-order prediction")
+@@ -367,15 +376,19 @@ class Timeline:
+             or not a.received_time <= now <= a.observation_time + self.admission_deadline
+         ):
+             raise ValueError("Foreign, stale or superseded prediction at splice")
++        restart_anchor = getattr(self, "restart_anchor", None)
++        mode = self.mode if restart_anchor is None else "serial"
++        if restart_anchor is not None and (chunk.rtc_context is not None or chunk.rtc_receipt is not None):
++            raise ValueError("Agent restart requires a fresh vanilla prediction")
+         offset = (
+             math.ceil(max(0.0, now - a.sent_time) * self.source_hz - 1e-10)
+-            if self.mode in {"rtg", "rtc"}
++            if mode in {"rtg", "rtc"}
+             else 0
+         )
+         if offset > self.horizon - self.guidance_steps:
+             raise ValueError("Inference left too few future actions")
+         context = None
+-        if self.mode == "rtc":
++        if mode == "rtc":
+             if self.pending_rtc is None or chunk.rtc_context is None:
+                 raise ValueError("RTC prediction is missing its request binding")
+             context = chunk.rtc_context
+@@ -397,19 +410,23 @@ class Timeline:
+         filtered, sg = filter_actions(
+             chunk.actions, limits, window=self.sg["window"], polyorder=self.sg["polyorder"]
+         )
+-        if self.mode == "rtc":
++        if mode == "rtc":
+             actions = filtered[offset:].copy()
+         else:
+-            anchor, _ = self.sample(now)
++            anchor = restart_anchor if restart_anchor is not None else self.sample(now)[0]
+             actions = smooth_prefix(filtered[offset:], anchor, self.guidance_steps)
+         if np.any(actions < limits["lower"]) or np.any(actions > limits["upper"]):
+-            raise ValueError(f"{self.mode.upper()} splice exceeds joint limits")
++            raise ValueError(f"{mode.upper()} splice exceeds joint limits")
+         if self.arm_motion_limits == "legacy":
+             actions, rate_limited = limit_arm_speed(actions, self.source_hz)
+             check_arm_speed(actions, self.source_hz)
+         else:
+             rate_limited = 0
+         # All checks precede replacement; failed predictions cannot leak a frame.
++        right_hold = getattr(self, "right_hold", None)
++        if right_hold is not None:
++            actions[:, 27:] = right_hold
++        self.restart_anchor = None
+         self.actions, self.offset, self.number = actions, offset, chunk.number
+         self.started, self.pending_since, self.pending_rtc = now, None, None
+         self.last_request_id = a.request_id
+diff --git a/deploy/fr3_wuji_models/model_54d_fullft_rtc/paper_runtime.py b/deploy/fr3_wuji_models/model_54d_fullft_rtc/paper_runtime.py
+index 7f56202e9f1ff5b66633930227dc2fe982b1a5e4..80db32c0a1a586606a4944ad7c220b19cbd5c4f1 100644
+--- a/deploy/fr3_wuji_models/model_54d_fullft_rtc/paper_runtime.py
++++ b/deploy/fr3_wuji_models/model_54d_fullft_rtc/paper_runtime.py
+@@ -40,7 +40,9 @@ def policy_transforms(metadata, stats, prompt, *, override_prompt, tokenizer, pa
+     from openpi.models.model import ModelType
+     from openpi.policies import fr3_wuji_policy as fr3
+ 
+-    inputs = [t.OverridePrompt(prompt)] if override_prompt else []
++    from deploy.tomato_agent.target import TomatoPrompt
++
++    inputs = [TomatoPrompt(prompt)] if override_prompt else []
+     inputs.extend([t.InjectDefaultPrompt(prompt), fr3.Fr3WujiInputs(ModelType.PI05)])
+     outputs = [t.Unnormalize(stats, use_quantiles=True)]
+     if metadata["extra_delta_transform"]:
+diff --git a/deploy/fr3_wuji_models/model_54d_fullft_rtc/serve.py b/deploy/fr3_wuji_models/model_54d_fullft_rtc/serve.py
+index 643db428833cb51797c10f4f0b5323281b9ffedb..d9105b5be01f7b5068f98085a5488e3a257cf97c 100644
+--- a/deploy/fr3_wuji_models/model_54d_fullft_rtc/serve.py
++++ b/deploy/fr3_wuji_models/model_54d_fullft_rtc/serve.py
+@@ -384,6 +384,7 @@ def create_policy(checkpoint, stats_file, prompt, profile=None):
+ 
+         return create_paper_policy(profile, stats_file, prompt, override_prompt=True)
+ 
++    from deploy.tomato_agent.target import TomatoPrompt
+     from openpi import transforms
+     from openpi.policies import fr3_wuji_policy
+     from openpi.policies import policy_config
+@@ -396,7 +397,7 @@ def create_policy(checkpoint, stats_file, prompt, profile=None):
+     return policy_config.create_trained_policy(
+         train_config,
+         checkpoint,
+-        repack_transforms=transforms.Group(inputs=[transforms.OverridePrompt(prompt)]),
++        repack_transforms=transforms.Group(inputs=[TomatoPrompt(prompt)]),
+         norm_stats=norm_stats,
+         default_prompt=prompt,
+         rtc_action_repack=fr3_wuji_policy.rtc_actions_to_dataset_order,
+@@ -474,6 +475,7 @@ def main(argv=None):
+         parser.error("Invalid port")
+     metadata, stats_file = checkpoint_contract(args.checkpoint)
+     metadata["prompt"] = args.prompt
++    metadata["tomato_target_box"] = "cam0_xyxy_1000_v1"
+     if args.check_only:
+         print(json.dumps(metadata, indent=2, ensure_ascii=False))
+         return
+diff --git a/deploy/fr3_wuji_runtime/bridge.py b/deploy/fr3_wuji_runtime/bridge.py
+index bb8117097eafc17baa06971da8aa88f852fcff5a..b062a619919703252208ed138df0c445804cb6d3 100644
+--- a/deploy/fr3_wuji_runtime/bridge.py
++++ b/deploy/fr3_wuji_runtime/bridge.py
+@@ -13,6 +13,7 @@ import subprocess
+ import sys
+ import time
+ 
++from deploy.fr3_wuji_runtime.cpu_layout import DEVICE_CPUS, pin_current_thread
+ from deploy.fr3_wuji_runtime.ipc import encode
+ from deploy.fr3_wuji_runtime.ipc import receive
+ from deploy.fr3_wuji_runtime.ipc import unpack_frame as _unpack_frame
+@@ -273,6 +274,10 @@ def main():
+             qualification=qualification,
+             hand_control=config.get("hand_control", "strict"),
+         )
++        if args.execute:
++            # SDK/ROS helpers already exist. Keep the dispatch/ack thread off
++            # the recorder CPUs (16-19) within the device container's mask.
++            print(f"Device dispatch CPUs {pin_current_thread(DEVICE_CPUS)}", flush=True)
+         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as server:
+             server.bind(str(args.socket))
+             os.chmod(args.socket, 0o600)
+@@ -328,6 +333,7 @@ def main():
+                 "state": session.state,
+                 "fault": session.fault,
+                 "physical_stop_confirmed": session.stop_confirmed,
++                "sender_watchdog": session.watchdog_miss,
+                 "stop_errors": session.stop_errors,
+                 "hands_still_owned": [side for side, hand in hands.items() if hand.owns_enable],
+                 "trace_errors": trace_errors,
+diff --git a/deploy/fr3_wuji_runtime/cpu_layout.py b/deploy/fr3_wuji_runtime/cpu_layout.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..527edae9ead9690c2686c949ea850fa74633d36d
+--- /dev/null
++++ b/deploy/fr3_wuji_runtime/cpu_layout.py
+@@ -0,0 +1,21 @@
++"""CPU groups for the FR3/Wuji workcell, restricted to the launcher's affinity."""
++
++import os
++
++
++# Keep the performance cores for 100 Hz dispatch and device acknowledgements.
++CONTROL_CPUS = {0, 1}
++DEVICE_CPUS = {6, 7}
++POLICY_CPUS = {20, 21}
++VISION_CPUS = {22, 23}
++
++
++def preferred_cpus(preferred):
++    allowed = os.sched_getaffinity(0)
++    return sorted(allowed.intersection(preferred) or allowed)
++
++
++def pin_current_thread(preferred):
++    cpus = preferred_cpus(preferred)
++    os.sched_setaffinity(0, cpus)
++    return cpus
+diff --git a/experiments/weight_motion_eval/oneshot/devices.py b/experiments/weight_motion_eval/oneshot/devices.py
+index 5692925b029454b1bd51fa1f7fc1c59942bfbd72..92390eab4fd47126fcafacb62dd5128403c832a1 100644
+--- a/experiments/weight_motion_eval/oneshot/devices.py
++++ b/experiments/weight_motion_eval/oneshot/devices.py
+@@ -54,6 +54,7 @@ class DeviceSession:
+         )
+         self.state = "readonly"
+         self.fault = None
++        self.watchdog_miss = None
+         self.plan_hashes = set()
+         self.stop_errors = []
+         self.last = None
+@@ -261,6 +262,12 @@ class DeviceSession:
+         if self.state == "armed":
+             deadline = self.last.valid_until if self.last is not None else self.last_activity + 0.03
+             if now >= deadline:
++                self.watchdog_miss = {
++                    "previous_sequence": self.last.sequence if self.last is not None else None,
++                    "deadline_mono": deadline,
++                    "observed_mono": now,
++                    "late_ms": (now - deadline) * 1000,
++                }
+                 self.fault = "Device process watchdog: motion sender missed its deadline"
+                 self.stop()
+                 return
+diff --git a/experiments/weight_motion_eval/oneshot/hand.py b/experiments/weight_motion_eval/oneshot/hand.py
+index 4f18bf19b1fb2333d41d69085b281a6947153fe7..b3af282faf432a2df3e3b912584a769aaea4a575 100644
+--- a/experiments/weight_motion_eval/oneshot/hand.py
++++ b/experiments/weight_motion_eval/oneshot/hand.py
+@@ -120,8 +120,9 @@ def stabilize_hands(hands, *, cancelled=lambda: False, clock=time.monotonic, sle
+ 
+ 
+ def decode_state(frame, now_wall, now_mono):
+-    entries = {int(j.nid): j for j in frame.joints}
+-    if len(frame.joints) != 20 or int(frame.num_joints) != 20 or set(entries) != set(NIDS):
++    joints = frame.joints
++    entries = {int(j.nid): j for j in joints}
++    if len(joints) != 20 or int(frame.num_joints) != 20 or entries.keys() != NID_SET:
+         raise ValueError("Hand state must contain exactly the expected 20 firmware joint IDs")
+     values = np.array([[entries[n].position, entries[n].velocity] for n in NIDS], dtype=float)
+     if not np.isfinite(values).all():
+@@ -225,14 +226,16 @@ class HandOwner:
+                     break
+                 timing.counts["diagnostic_frames"] += 1
+                 diagnostic_frames.append(frame)
+-                by_id = {int(j.nid): j for j in frame.joints}
+-                if len(frame.joints) != 20 or by_id.keys() != NID_SET:
++                # The SDK materializes a Python joint list on each property access.
++                joints = frame.joints
++                by_id = {int(j.nid): j for j in joints}
++                if len(joints) != 20 or by_id.keys() != NID_SET:
+                     raise ValueError("Missing or duplicate hand diagnostic joint")
+                 if not hasattr(self, "fault_status"):
+                     self.fault_status = HandFaults(getattr(self, "sdk", None), getattr(self, "side", "unknown"))
+                 # Every diagnostic frame is still checked synchronously.  Only
+                 # healthy trace serialization is coalesced below.
+-                self.fault_status.check(frame.joints, started)
++                self.fault_status.check(joints, started)
+                 newest_diagnostics = (by_id, int(frame.header.timestamp_us) / 1e6)
+             # A frame can arrive while draining. Compare it to the post-read clock,
+             # not the earlier timestamp at function entry. Only the newest complete
+diff --git a/experiments/weight_motion_eval/oneshot/test_devices.py b/experiments/weight_motion_eval/oneshot/test_devices.py
+index 2c97cce824b13e28ab20b6ee1db3c07a58b67c13..270246ffb571775b896368c4a88aa63221f4d4f6 100644
+--- a/experiments/weight_motion_eval/oneshot/test_devices.py
++++ b/experiments/weight_motion_eval/oneshot/test_devices.py
+@@ -155,6 +155,8 @@ def test_device_watchdog_stops_when_no_further_host_requests_arrive():
+     session.submit(frame())
+     clock.now = 10.021
+     session.service()
++    assert session.watchdog_miss["previous_sequence"] == 0
++    assert session.watchdog_miss["late_ms"] == pytest.approx(1)
+     assert session.state == "stopped"
+     assert "watchdog" in session.fault
+     assert all(hand.stops == 1 for hand in session.hands.values())

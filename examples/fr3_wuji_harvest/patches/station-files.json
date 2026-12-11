@@ -1,0 +1,62 @@
+{
+  "deploy/fr3_wuji/executor/async_recorder.py": {
+    "before": "bc12578db67e508496f25b4c7d19a3623ce20445177b2d789427231c0572ffd2",
+    "after": "e8f64e42fd670633950469bc6700a39665bc19bd5beb9b011f5bede67f26cb5c"
+  },
+  "deploy/fr3_wuji_54d_fullft_rtc/record_run.sh": {
+    "before": "5981af3ec84fb60bb7a32cc8ea7874f0f749fd2b40853ebe2e9db93e5217edb5",
+    "after": "552b30895b65b3a104b82b51aae76f897228b1d6f38195a2e93d2208509f669e"
+  },
+  "deploy/fr3_wuji_54d_fullft_rtc/run.sh": {
+    "before": "587dc25754aa62ce422aa9b156b564e2a3842921f9929e37490f5256e79b98be",
+    "after": "0490842e242a8d4961b4cbe25ba178ab177242ae1826aefb4e6f602cc3c7b1fe"
+  },
+  "deploy/fr3_wuji_54d_fullft_rtc/serve.py": {
+    "before": "92b3deebf421b6825fd903b1f1ec4feb815243f49856f7f8703c0dd137dbe153",
+    "after": "a7e275d94325f8942f5083246fc4d260854715499d007fc58eb42ef5cb3ef980"
+  },
+  "deploy/fr3_wuji_fast/consumer.py": {
+    "before": "2bd0c111d11434f94baefd38e30d36d1577d18300dc46585c45a53917adedcad",
+    "after": "f5ee3dd0401f2bbe662a4d7ba90a73219ef57c8c8034c646c3fc786c228bde45"
+  },
+  "deploy/fr3_wuji_fast/control.py": {
+    "before": "12c570893a89fd512ec7abb9850f2589531c0d021c7d1c5f157c2531c1219858",
+    "after": "b9cb2566eabeaf9f91a2e1f00b25f6649268e4b4dedcc8baeefca373c09110b0"
+  },
+  "deploy/fr3_wuji_fast/deploy.py": {
+    "before": "96a1361e52c9d968be227d96a922159243134b8914018636059409c4bbebc3eb",
+    "after": "dff84ebd442fd046e41baeef8831fe017fbad05a9fd55bf4bc45654bf5f1e119"
+  },
+  "deploy/fr3_wuji_fast/timeline.py": {
+    "before": "47cada77abc1529b742111f59aed6723a04e7462968bd8ad3c9509a79eb82a2f",
+    "after": "e68e61b177cf89a4332341d06d41fe83798d3b3d688cddaf71dd8bb2f3798ab8"
+  },
+  "deploy/fr3_wuji_models/model_54d_fullft_rtc/paper_runtime.py": {
+    "before": "49ddc7eb659ab619fef2b2ea13b250aba5409fd9072951efd19020a8a7313339",
+    "after": "b966a2e524b96e8dab8d88c8820c661cd74576d1c66147eaabb93ad8c70a26a7"
+  },
+  "deploy/fr3_wuji_models/model_54d_fullft_rtc/serve.py": {
+    "before": "34327e3a5109262c3622a425c4aee63de95bda1b10799538811949334fcdcb59",
+    "after": "7b674516daff8243a3d4d43c213b2b9d32a5e6c0d9633489130b720925a0320c"
+  },
+  "deploy/fr3_wuji_runtime/bridge.py": {
+    "before": "2f31183b84102a812531cb92d735b793f1faad09bf9d2acaf2bde4a5a76d1e0f",
+    "after": "708dc38eafde96451588ef0a90ffc0e1de378e2c7fd2a929227e5e9437a6c393"
+  },
+  "deploy/fr3_wuji_runtime/cpu_layout.py": {
+    "before": null,
+    "after": "6db045df1be38a6eb3601fa1798b08cfffcd26847d05f7eaa3ad52bc711b1106"
+  },
+  "experiments/weight_motion_eval/oneshot/devices.py": {
+    "before": "c71e205755dc7dc0242312297490122cde7729fa5acd5532b556b7fb49f46c06",
+    "after": "258888ed75411f8636a62a31620d3a8a90edb876644d973342f937545619b5b0"
+  },
+  "experiments/weight_motion_eval/oneshot/hand.py": {
+    "before": "e6d2163bfe6a86e661ff1f671d117a5da63b869aee797e8f85a5d0a3bd663400",
+    "after": "192d75a659f6a353dc578f783cb84428080ea41b2a80f4ac2879d885bad19227"
+  },
+  "experiments/weight_motion_eval/oneshot/test_devices.py": {
+    "before": "0d4f536b2ec2e3814df2bcae510bbb840839e51bba57ac589ba69d0b15422299",
+    "after": "15a9f0f0d3ddc9d597dc55f8a931afbf678f138cbcf04304e82519271f1fff1b"
+  }
+}
