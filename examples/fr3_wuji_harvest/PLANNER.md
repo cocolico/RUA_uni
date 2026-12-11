@@ -12,19 +12,27 @@ Use the updated full station patch when preparing a fresh private Pi05 copy. For
 
 ## Start from one window
 
-Run `./harvest.sh ui` in the checkout or point a desktop launcher at this command. The console uses the system Python 3 with Tk, Bash and the framework interpreter. Set `HARVEST_RECORD` in the private `.env.local` to preselect a station recording. A recording is one NPZ with a 54-element `observation/state`, a 400 × 640 RGB `observation/image`, and two 480 × 640 RGB arrays named `observation/left_wrist_image` and `observation/right_wrist_image`. Use the original uint8 camera arrays. An action-only file from a motion log does not contain these inputs.
+Run `./harvest.sh ui` in the checkout or point a desktop launcher at this command. The console uses the system Python 3 with Tk, NumPy, Pillow and ImageTk, plus Bash and the framework interpreter. Install OpenCV in the system Python for passive red candidate previews. Without it, boxes remain available from recorded selection results. Set `HARVEST_RECORD` in the private `.env.local` to preselect a station recording. A recording is one NPZ with a 54-element `observation/state`, a 400 × 640 RGB `observation/image`, and two 480 × 640 RGB arrays named `observation/left_wrist_image` and `observation/right_wrist_image`. Use the original uint8 camera arrays. An action-only file from a motion log does not contain these inputs.
 
-The console starts in recorded mode with Code as Policy selected. The first run can spend several minutes warming both Pi05 inference paths. The model process stays available for subsequent runs. The console owns only the processes it starts, checks service readiness and pins each prepared environment to its generated episode ID. Close separately launched services on the same ports before using it.
+The console starts in recorded mode. Click Start for a fixed replay check with Code as Policy and Hybrid. Switch to a custom task to edit the instruction, or choose a live mode explicitly. The selected environment always resets to recorded on launch. Preflight checks, model startup, service readiness and preparation of a fresh episode happen automatically. Allow several minutes for the first model load. The console manages only processes that it starts. Close separately launched services on the same ports before using it.
 
-| Control | Launcher action |
+| Control | Behavior |
 |---|---|
-| Replay verification | Start Qwen, Pi05 and Actor, then run `smoke` with a fixed regression task and a new output directory |
-| Run Agent | Start missing dependencies, prepare the selected environment, pass the editable instruction and interaction mode to `run`, then close that episode |
-| Model services | Start `planner`, `policy` and `actor` together or individually |
-| Environment | Start `env` explicitly for one run or close it. Close it before switching data or modes |
-| Configuration and offline tests | Run `check` or `test` |
-| Run folder and logs | Open per-episode artifacts or the launcher's logs under `.local/console/` |
-| Stop all | Cancel a pending launch, stop the agent and environment, then stop owned model processes |
+| Start task | Use the selected environment and strategy. The default fixed check runs the replay verifier. Custom tasks use the editable instruction. |
+| Stop task | Cancel pending work, stop the agent and close the environment. Warm models stay available for the next task. |
+| Advanced settings | Select the NPZ, GGUF, vision projector, Pi05 checkpoint, interaction mode, per-chunk action limit, camera startup and preview options. Save before starting services. Use the service controls for maintenance, preflight, offline tests or full shutdown. |
+| History | Choose a run and play, pause or scrub through calls and receipts without executing any code. Open its folder or review the recorded task and tool outputs. |
+| Detailed logs | Show the current terminal stream and service log directory, or the saved receipts when reviewing history. |
+
+Configuration is stored locally in `.local/console/preferences.json`. Close the window or choose full shutdown to release the model processes. Changing model paths requires shutdown first. Custom Hybrid runs use `--wuji-action-limit` (1 to 50) to bound the number of samples allowed per prediction. It does not change the checkpoint horizon. The fixed regression always checks two predicted samples.
+
+### Read the dashboard
+
+- A recording shows the selected static RGB set. The optional live preview uses an asynchronous latest-frame writer in the sensor owner at up to four frames per second. It opens no second camera connection, saves only the latest preview, and labels stale images. Double-click any view to inspect a snapshot.
+- Yellow rectangles are red candidate regions. The green box and fruit ID belong to the selection image. Use the selection snapshot to inspect an older target without overlaying it on a different live frame.
+- The timeline reads the framework's append-only trajectory. The code pane displays the most recently saved Python script in the run's scratch directory. Direct tool calling need not create a script. Historical playback uses saved tool images and the last saved code, without continuous video or per-step source versions.
+- The counters distinguish current candidates, pick evidence, delivery evidence, operator confirmations and failed tool calls. Evidence is counted once per selection. A rejected unconfirmed pivot is a blocked request, not a failed harvest. In a physical run's history, pause on a supported delivery receipt to independently confirm or revoke it. Local labels in `operator_counts.json` never modify official evaluation, tool feedback or robot state.
+- A passed fixed replay writes `replay_verification.json`. Task success stays unknown without independent evidence. If an agent ends without submitting a result, review the logs before deciding how to proceed. The launcher never resubmits an action on its own.
 
 The camera checkbox controls `--start-cameras` in live modes. Live read-only opens actual sensors. Supervised execution requires explicit confirmation and starts physical controllers, including when opening just the environment. Remain at the workcell with the hardware stop available. The software stop button is not an emergency stop. Use only trusted models, skills and inputs with the SDK shell. The Robot bridge is an execution interface, not a security sandbox. The previous RTC launcher remains available with `./harvest.sh legacy-ui`.
 

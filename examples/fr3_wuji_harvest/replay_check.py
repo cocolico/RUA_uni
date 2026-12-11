@@ -102,6 +102,17 @@ def check(root, mode):
         print(
             "Verified generated Python, six harvest tools, one virtual hold and blocked pivot."
         )
+    (path / "replay_verification.json").write_text(
+        json.dumps(
+            {
+                "verified": True,
+                "interaction_mode": mode,
+                "virtual_pi05_samples": 2,
+                "virtual_holds": int(cap),
+                "physical_motion": False,
+            }
+        )
+    )
     print(
         f"Verified two virtual Pi05 samples, no physical success claim. Artifacts: {path}"
     )

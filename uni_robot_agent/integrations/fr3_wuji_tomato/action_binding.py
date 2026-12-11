@@ -388,4 +388,15 @@ class WujiBinding:
 def create_binding(name, args, description, actor_info):
     if name not in (None, WujiBinding.name):
         raise ValueError("Select fr3_wuji_joint54 for this actor profile")
-    return WujiBinding(description, actor_info)
+    from dataclasses import replace
+
+    binding = WujiBinding(description, actor_info)
+    limit = getattr(args, "wuji_action_limit", binding.action_horizon)
+    if not 1 <= limit <= binding.action_horizon:
+        raise ValueError("Invalid Wuji action prefix bound")
+    binding.capabilities = replace(
+        binding.capabilities,
+        max_actions=limit,
+        default_actions=min(limit, binding.capabilities.default_actions),
+    )
+    return binding

@@ -27,9 +27,16 @@ if [[ -f "$repo/.env.local" ]]; then
   source "$repo/.env.local"
   set +a
 fi
+# The desktop passes individual path values, never shell snippets.
+if [[ -n "${RUA_UI_GGUF:-}" ]]; then export QWEN_GGUF="$RUA_UI_GGUF"; fi
+if [[ -n "${RUA_UI_MMPROJ:-}" ]]; then export QWEN_MMPROJ="$RUA_UI_MMPROJ"; fi
+if [[ -n "${RUA_UI_CHECKPOINT:-}" ]]; then
+  export TOMATO_CHECKPOINT="$RUA_UI_CHECKPOINT"
+  unset ACTOR_SHA256
+fi
 harness="${RUA_PYTHON:-$repo/.venv/bin/python}"
 case "$action" in
-  ui) exec /usr/bin/python3 "$station/ui/console.py" "$@" ;;
+  ui) export PYTHONPATH="$repo"; exec /usr/bin/python3 "$station/ui/console.py" "$@" ;;
   smoke) exec bash "$station/replay_hybrid.sh" "$@" ;;
   planner)
     if [[ -n "${LLAMA_LIB_PATH:-}" ]]; then export LD_LIBRARY_PATH="$LLAMA_LIB_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi

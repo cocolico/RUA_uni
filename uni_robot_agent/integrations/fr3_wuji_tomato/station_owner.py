@@ -35,6 +35,7 @@ class Sensors:
         self.pending = None
         self.capture_due = False
         self.after_ack = 0.0
+        self.preview = None
 
     def __call__(self, store, obs, meta, directory):
         from deploy.fr3_wuji.camera_health import image_metrics
@@ -42,6 +43,8 @@ class Sensors:
 
         q = obs["observation/state"]
         rgb = {c: obs[key] for c, _, key in VIEWS}
+        if self.preview is not None:
+            self.preview.offer(rgb, meta["target_stamp"])
         self.attempts.observe(obs, meta, self.grip, VIEWS)
         attempt = self.attempts.queue[-1] if self.attempts.queue else None
         if attempt is not None and (
@@ -225,7 +228,7 @@ class Sensors:
         pass
 
 
-def controlled_consumer(pipe):
+def controlled_consumer(pipe, preview=None):
     from deploy.fr3_wuji_fast.consumer import FastConsumer
     from deploy.fr3_wuji_fast.control import worker
     from deploy.fr3_wuji_fast.timeline import checked_chunk, prepare_initial
@@ -237,6 +240,7 @@ def controlled_consumer(pipe):
         def __init__(self, *args, **kwargs):
             FastConsumer.__init__(self, *args, **kwargs)
             Sensors.__init__(self, pipe, self.limits, True)
+            self.preview = preview
             self.controller_ready = False
 
         def poll(self, *args):
@@ -347,6 +351,11 @@ def main():
     fd, out, mode, start = sys.argv[1:]
     pipe = Connection(int(fd))
     camera = ["--start-cameras"] if start == "1" else []
+    preview = None
+    if os.environ.get("RUA_PREVIEW") == "1":
+        from .preview import Preview
+
+        preview = Preview(Path(out))
     try:
         if mode == "execute":
             from deploy.fr3_wuji_54d_fullft_rtc import execute
@@ -354,7 +363,7 @@ def main():
 
             os.environ.pop("PI05_TOMATO_AGENT_MODEL", None)
             # This isolated process constructs one controller and keeps the station owner lock.
-            deploy.FastConsumer = controlled_consumer(pipe)
+            deploy.FastConsumer = controlled_consumer(pipe, preview)
             native_output = (
                 Path(os.environ["PI05_SOURCE"])
                 / "logs/weight_motion_eval"
@@ -386,6 +395,7 @@ def main():
         else:
             limits, _ = reference_limits()
             consumer = Sensors(pipe, limits)
+            consumer.preview = preview
             deployment_module("observe").main(
                 [
                     "--arm-source",
@@ -410,6 +420,8 @@ def main():
             pass
         raise
     finally:
+        if preview is not None:
+            preview.close()
         pipe.close()
 
 

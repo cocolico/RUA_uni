@@ -41,10 +41,19 @@ def get_integration_spec():
 
     class StationOptions(HybridOptions):
         run_id: str | None = None
+        wuji_action_limit: int = 50
 
     def add_args(parser):
         parser.add_argument(
             "--run-id", help="Expected prepared station episode identity"
+        )
+        parser.add_argument(
+            "--wuji-action-limit",
+            type=int,
+            choices=range(1, 51),
+            default=50,
+            metavar="1..50",
+            help="Upper bound on executed samples per Pi05 prediction",
         )
         add_hybrid_cli_args(parser)
 
